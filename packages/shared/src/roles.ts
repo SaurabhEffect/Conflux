@@ -13,6 +13,11 @@ export const ACTIONS = [
   'page:create',
   'page:move',
   'page:delete',
+  'version:create',
+  'version:restore',
+  'comment:create',
+  'comment:resolve',
+  'comment:delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 
@@ -29,6 +34,11 @@ const ALLOWED: Record<Action, readonly Role[]> = {
   'page:create': EDITORS,
   'page:move': EDITORS,
   'page:delete': EDITORS,
+  'version:create': EDITORS,
+  'version:restore': EDITORS,
+  'comment:create': EDITORS,
+  'comment:resolve': EDITORS,
+  'comment:delete': EDITORS,
   'workspace:rename': OWNERS,
   'workspace:delete': OWNERS,
   'members:manage': OWNERS,
