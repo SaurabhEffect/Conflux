@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 
 export const PASSWORD = 'correct horse battery staple'
 
@@ -174,4 +174,30 @@ export async function timeUntil(check: () => Promise<unknown>): Promise<number> 
   const started = Date.now()
   await check()
   return Date.now() - started
+}
+
+export async function controlSync(page: Page) {
+  let blocked = false
+  const open = new Set<WebSocketRoute>()
+  await page.routeWebSocket(/\/collab/, (socket) => {
+    if (blocked) {
+      void socket.close()
+      return
+    }
+    open.add(socket)
+    socket.connectToServer()
+  })
+  await page.reload()
+  await expect(page.locator('.doc')).toBeVisible()
+  await expect(liveStatus(page)).toContainText('Live')
+  return {
+    async offline() {
+      blocked = true
+      await Promise.all([...open].map((socket) => socket.close()))
+      open.clear()
+    },
+    online() {
+      blocked = false
+    },
+  }
 }
