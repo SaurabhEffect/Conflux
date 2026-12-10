@@ -5,6 +5,7 @@ import type { Config } from './config'
 import type { Db } from './db/client'
 import { invites, pages } from './db/schema'
 import { purgeSandboxes } from './demo/sandboxes'
+import { indexMissingPages } from './pages/search'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -46,6 +47,7 @@ export async function purgeDemos(db: Db, demo: Config['demo'], log: FastifyBaseL
 
 export function startMaintenance(db: Db, log: FastifyBaseLogger, demo: Config['demo']): () => void {
   void runMaintenance(db, log)
+  void indexMissingPages(db, log)
   const hourly = setInterval(() => void runMaintenance(db, log), HOUR)
   hourly.unref()
   void purgeDemos(db, demo, log)

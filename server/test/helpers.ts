@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import type { FastifyInstance } from 'fastify'
-import { pageDocName } from '@conflux/shared'
+import { PAGE_TEXT_FIELD, pageDocName } from '@conflux/shared'
 import { eq } from 'drizzle-orm'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
@@ -31,7 +31,7 @@ export type TestServer = {
   close: () => Promise<void>
 }
 
-type Overrides = { env?: Record<string, string>; patch?: (config: Config) => Config; dataDir?: string }
+type Overrides = { env?: Record<string, string>; patch?: (config: Config) => Config; dataDir?: string; port?: number }
 
 /**
  * Boots the real server (real Fastify, real sync, real database) on a random
@@ -59,7 +59,7 @@ export async function startTestServer(overrides: Overrides = {}): Promise<TestSe
   const database: Database = await openDatabase({ url: scratch.url, dataDir: overrides.dataDir ?? 'memory://' })
   const { app, sync } = await buildApp(config, database.db)
   sync.attach(app.server)
-  await app.listen({ port: 0, host: '127.0.0.1' })
+  await app.listen({ port: overrides.port ?? 0, host: '127.0.0.1' })
   const port = (app.server.address() as AddressInfo).port
   let closed = false
 
@@ -200,12 +200,12 @@ export type Peer = {
  * Connects like the web app does (one socket per document), but from Node.
  * `token` can be replaced to test bad tokens.
  */
-export function openDoc(server: TestServer, client: Client, docName: string, options: { token?: () => Promise<string> } = {}): Peer {
+export function openDoc(server: TestServer, client: Client, docName: string, options: { token?: () => Promise<string>; attempts?: number } = {}): Peer {
   const doc = new Y.Doc()
   const socket = new HocuspocusProviderWebsocket({
     url: server.wsUrl,
     WebSocketPolyfill: BrowserSocket as never,
-    maxAttempts: 3,
+    maxAttempts: options.attempts ?? 3,
     delay: 100,
     minDelay: 100,
     maxDelay: 300,
@@ -474,3 +474,15 @@ export async function holdOpen(server: TestServer, statement: string) {
     },
   }
 }
+
+export function writeParagraph(peer: Peer, text: string) {
+  const paragraph = new Y.XmlElement('paragraph')
+  paragraph.insert(0, [new Y.XmlText(text)])
+  peer.doc.getXmlFragment(PAGE_TEXT_FIELD).push([paragraph])
+}
+
+export const paragraphsOf = (peer: Peer) =>
+  peer.doc
+    .getXmlFragment(PAGE_TEXT_FIELD)
+    .toArray()
+    .map((node) => (node instanceof Y.XmlElement ? node.toString() : ''))

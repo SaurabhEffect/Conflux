@@ -111,6 +111,46 @@ export const pageDocs = pgTable('page_docs', {
   updatedAt: timestamptz('updated_at').notNull().defaultNow(),
 })
 
+export const pageText = pgTable('page_text', {
+  pageId: uuid('page_id').primaryKey().references(() => pages.id, { onDelete: 'cascade' }),
+  body: text('body').notNull(),
+  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+})
+
+export const pageVersions = pgTable(
+  'page_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pageId: uuid('page_id').notNull().references(() => pages.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    label: text('label').notNull().default(''),
+    state: bytea('state').notNull(),
+    digest: text('digest').notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('page_versions_page_idx').on(t.pageId, t.createdAt),
+    check('page_versions_kind', sql`${t.kind} in ('manual', 'auto', 'before_restore')`),
+  ],
+)
+
+export const comments = pgTable(
+  'comments',
+  {
+    id: uuid('id').primaryKey(),
+    pageId: uuid('page_id').notNull().references(() => pages.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id').references((): AnyPgColumn => comments.id, { onDelete: 'cascade' }),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    body: text('body').notNull(),
+    quote: text('quote').notNull().default(''),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    resolvedAt: timestamptz('resolved_at'),
+    resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('comments_page_idx').on(t.pageId, t.createdAt), index('comments_parent_idx').on(t.parentId)],
+)
+
 export const sandboxes = pgTable(
   'sandboxes',
   {

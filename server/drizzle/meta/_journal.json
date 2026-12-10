@@ -15,6 +15,13 @@
       "when": 1795429001899,
       "tag": "0001_guest_demo",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796782663692,
+      "tag": "0002_search_history_comments",
+      "breakpoints": true
     }
   ]
 }

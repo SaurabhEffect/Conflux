@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, Server as HttpServer } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { CLOSE_CODES, CLOSE_REASONS, LIMITS, can, demoDocName, parseDemoDocName, parseDocName, workspaceDocName, type Role, type WorkspaceEvent } from '@conflux/shared'
+import { CLOSE_CODES, CLOSE_REASONS, LIMITS, PAGE_TEXT_FIELD, can, demoDocName, pageDocName, parseDemoDocName, parseDocName, workspaceDocName, type PageEvent, type Role, type WorkspaceEvent } from '@conflux/shared'
 import { Hocuspocus, type Connection } from '@hocuspocus/server'
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import type { FastifyBaseLogger } from 'fastify'
@@ -14,26 +14,15 @@ import type { Config } from '../config'
 import type { Db } from '../db/client'
 import { demoDocAccess, endSandbox, isAlive, touchIntervalMs, touchSandbox } from '../demo/sandboxes'
 import { memberships, pageDocs, pages, sandboxDocs, sandboxPages, sandboxParticipants, sandboxes, sessions, users } from '../db/schema'
+import { extractText } from '../pages/text'
+import { indexPageText } from '../pages/search'
+import { checkpointIfDue } from '../pages/versions'
 import { addressKey } from '../util/address'
 import { Budget, RateLimiter } from '../util/limiter'
 import { createBots } from './bot'
 import { cleanPresence } from './presence'
 
-/**
- * The live-sync server: WebSocket connections that carry Yjs edits.
- *
- * Every connection is checked three times:
- *   1. when it opens (valid token, valid session, member of the workspace),
- *   2. on every message (viewers are connected read-only, so their edits are
- *      ignored by the server, not just hidden in the interface),
- *   3. every couple of seconds for as long as it stays open (the "sweep"), and
- *      immediately whenever the API removes someone, so a removed member loses
- *      access within seconds, not whenever they next reload.
- */
-
-/** Largest single WebSocket message. A normal paste is far smaller. */
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024
-/** A guest's page is measured (to see whether it is still within its limit) every time this much has been typed or pasted. */
 const MEASURE_DEMO_PAGE_EVERY_BYTES = 32 * 1024
 const PING_EVERY_MS = 15_000
 const FORCE_CLOSE_AFTER_MS = 2_000
@@ -44,30 +33,22 @@ type SocketInfo = {
   ip: string
   authenticated: boolean
   alive: boolean
-  /** How many messages this connection may still send. A flood closes it. */
   messages: Budget
-  /** Set once the connection was closed for flooding, so the rest of the flood is ignored quietly. */
   flooding: boolean
-  /** True once a guest demo page was opened on this connection: guests get a smaller message size limit. */
   demo: boolean
 }
 
-/** What we know about one open document connection. Created while authenticating. */
 type ConnMeta = {
   socket: SocketInfo
   docName: string
   kind: 'page' | 'workspace' | 'demo'
-  /** The account's id, or for a guest demo the visitor's id. */
   userId: string
-  /** The sign-in session's id, or for a guest demo the demo's id. */
   sessionId: string
-  /** The workspace's id, or for a guest demo the demo's id. */
   workspaceId: string
   pageId: string | null
   role: Role
   displayName: string
   cursorColor: string
-  /** The Yjs client ids this connection may use in presence updates. */
   awarenessIds: Set<number>
   connection: Connection | null
   registered: boolean
@@ -77,29 +58,23 @@ type SyncContext = { socket: SocketInfo; meta?: ConnMeta }
 
 export type Sync = {
   attach: (server: HttpServer) => void
-  /** Re-check every open connection now and close the ones that lost access. */
   sweepNow: () => Promise<void>
-  /** Tell everyone who has this workspace open to re-read the page list / members. */
   notifyWorkspace: (workspaceId: string, type: WorkspaceEvent['type']) => void
+  notifyPage: (pageId: string, type: PageEvent['type']) => void
+  pageState: (pageId: string) => Uint8Array | null
+  editPage: (pageId: string, change: (doc: Y.Doc) => void) => Promise<void>
   stats: () => { sockets: number; connections: number; documents: number; bots: number }
   close: () => Promise<void>
 }
 
 export type SyncDeps = { config: Config; db: Db; log: FastifyBaseLogger }
-
-/** Thrown from hooks: Hocuspocus turns it into a "permission denied" message for the browser. */
 const deny = (reason: string) => ({ reason })
-
 export function createSync({ config, db, log }: SyncDeps): Sync {
   const sockets = new Set<SocketInfo>()
   const live = new Set<ConnMeta>()
-  /** document name -> (Yjs client id -> the one connection that speaks for it) */
   const awarenessOwners = new Map<string, Map<number, object>>()
-  /** Stands in for "the bot" in `awarenessOwners`: no visitor may speak for the bot's cursor. */
   const BOT_OWNER = {}
-  /** Demo id -> when we last told the database that somebody is typing in it. */
   const lastTouched = new Map<string, number>()
-  /** Demo page -> bytes of edits that arrived since its size was last measured. */
   const unmeasured = new Map<string, number>()
   const perIp = new Map<string, number>()
   const upgrades = new RateLimiter(config.limits.socketUpgrades)
@@ -115,8 +90,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
 
     async onConnect({ documentName, context }) {
       if (parseDocName(documentName) || parseDemoDocName(documentName)) return
-      // Not a name this server ever hands out. Close the socket right after
-      // Hocuspocus has sent its "permission denied" answer.
       setImmediate(() => closeSocket(context.socket.ws, CLOSE_CODES.forbidden, 'unknown-document'))
       throw deny('unknown-document')
     },
@@ -131,7 +104,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
           log.error({ err: error, conn: socket.id }, 'sync authentication failed unexpectedly')
           reason = 'server-error'
         }
-        // Close the socket right after Hocuspocus has sent its "permission denied" answer.
         const closeWith = reasonToClose(reason)
         setImmediate(() => closeSocket(socket.ws, closeWith.code, closeWith.reason))
         throw deny(reason)
@@ -156,16 +128,9 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       log.info({ conn: meta.socket.id, user: meta.userId, doc: meta.docName }, 'sync disconnect')
     },
 
-    /**
-     * Somebody typed in a demo page (the bot's own edits have no connection, so they are skipped here). Two jobs:
-     *  - keep the demo from timing out for being idle, and
-     *  - keep the page small. A guest is anonymous, so the page is measured as it grows and a demo that
-     *    goes past its limit is ended at once, instead of at the next save.
-     */
     async onChange({ context, documentName, document, update }) {
       const meta = (context as SyncContext | undefined)?.meta
       if (meta?.kind !== 'demo') return
-
       const unchecked = (unmeasured.get(documentName) ?? 0) + update.byteLength
       if (unchecked >= MEASURE_DEMO_PAGE_EVERY_BYTES) {
         unmeasured.set(documentName, 0)
@@ -186,12 +151,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       await touchSandbox(db, config.demo, meta.workspaceId).catch((error) => log.warn({ err: error }, 'could not mark the demo as active'))
     },
 
-    /**
-     * Presence (cursors and names) is a message the browser writes itself, so
-     * it cannot be trusted. We overwrite the name and colour with what the
-     * account says, drop updates about other people's cursors, and keep
-     * nothing but the cursor position.
-     */
     async beforeHandleAwareness({ states, removedClients, context }) {
       const meta = context?.meta
       if (!meta) {
@@ -228,20 +187,22 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       const ref = parseDocName(documentName)
       if (ref?.kind !== 'page') return
       const state = Y.encodeStateAsUpdate(document)
-      // "insert ... select" writes nothing (and fails nothing) if the page was
-      // deleted for good while people were still typing.
-      await db.execute(sql`
-        insert into page_docs (page_id, state, updated_at)
-        select ${ref.id}::uuid, ${Buffer.from(state)}, now()
-        where exists (select 1 from pages where id = ${ref.id}::uuid)
-        on conflict (page_id) do update set state = excluded.state, updated_at = excluded.updated_at
-      `)
-      await db.update(pages).set({ updatedAt: sql`now()` }).where(eq(pages.id, ref.id))
+      const text = extractText(document.getXmlFragment(PAGE_TEXT_FIELD)).slice(0, LIMITS.searchTextMax)
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`
+          insert into page_docs (page_id, state, updated_at)
+          select ${ref.id}::uuid, ${Buffer.from(state)}, now()
+          where exists (select 1 from pages where id = ${ref.id}::uuid)
+          on conflict (page_id) do update set state = excluded.state, updated_at = excluded.updated_at
+        `)
+        await tx.update(pages).set({ updatedAt: sql`now()` }).where(eq(pages.id, ref.id))
+        await indexPageText(tx, ref.id, text)
+      })
+      await checkpointIfDue(db, ref.id, state, config.versionIntervalMs).catch((error) => log.warn({ err: error, doc: documentName }, 'could not save a checkpoint'))
       log.debug({ doc: documentName, bytes: state.byteLength }, 'sync saved')
     },
   })
 
-  /** The demo's bot. It lives in this process and talks to the same live documents as the visitors. */
   const bots = createBots({
     hocuspocus,
     demo: config.demo,
@@ -259,21 +220,19 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
     },
   })
 
-  /** A demo is throw-away, so a demo whose page outgrew its limit is simply ended. This keeps memory and storage bounded. */
   async function endOversizedDemo(sandboxId: string, docName: string, bytes: number) {
     log.warn({ doc: docName, bytes }, 'a demo page grew too large; ending the demo')
     await endSandbox(db, sandboxId)
     await sweepNow()
   }
 
-  /** Saves a demo page (the same size limit is checked here for pages that were not measured while they grew). */
   async function storeDemoPage(pageId: string, state: Uint8Array) {
     if (state.byteLength > LIMITS.demoPageMaxBytes) {
       const [page] = await db.select({ sandboxId: sandboxPages.sandboxId }).from(sandboxPages).where(eq(sandboxPages.id, pageId))
       if (page) await endOversizedDemo(page.sandboxId, demoDocName(pageId), state.byteLength)
       return
     }
-    // Like page_docs: nothing is written (and nothing fails) if the demo was deleted while people were typing.
+
     await db.execute(sql`
       insert into sandbox_docs (page_id, state, updated_at)
       select ${pageId}::uuid, ${Buffer.from(state)}, now()
@@ -298,7 +257,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       throw deny('token-invalid')
     }
     if (claims.doc !== docName) throw deny('token-invalid')
-    // The two kinds of token are not interchangeable: a guest's token opens guest pages only, an account's opens account pages only.
     if (demoPageId) return authenticateDemo(claims, docName, demoPageId, socket, setReadOnly)
     if (claims.kind !== 'account') throw deny('token-invalid')
 
@@ -310,7 +268,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
 
     const access = await docAccess(db, claims.userId, docName)
     if (!access || !can(access.role, 'page:read')) throw deny(CLOSE_REASONS.accessRevoked)
-
     let openByUser = 0
     for (const other of live) if (other.userId === claims.userId) openByUser += 1
     if (openByUser >= config.limits.socketsPerUser) throw deny(CLOSE_REASONS.tooManyConnections)
@@ -320,11 +277,7 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       .from(users)
       .where(eq(users.id, claims.userId))
     if (!user) throw deny(CLOSE_REASONS.sessionEnded)
-
-    // Only editors and owners may change a page. The workspace channel carries
-    // no edits at all, so nobody may write to it.
     setReadOnly(access.kind === 'workspace' || !can(access.role, 'page:edit'))
-
     const meta: ConnMeta = {
       socket,
       docName,
@@ -343,7 +296,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
     return { socket, meta }
   }
 
-  /** A guest demo visitor: the cookie-backed visitor, the page and the demo must all belong together, and the demo must be alive. */
   async function authenticateDemo(
     claims: { userId: string; sessionId: string; kind: string },
     docName: string,
@@ -359,8 +311,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
     let openByVisitor = 0
     for (const other of live) if (other.userId === claims.userId) openByVisitor += 1
     if (openByVisitor >= LIMITS.demoSocketsPerParticipant) throw deny(CLOSE_REASONS.tooManyConnections)
-
-    // Every visitor of a demo may edit. There is no read-only guest.
     setReadOnly(false)
     socket.demo = true
     const meta: ConnMeta = {
@@ -383,13 +333,9 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
 
   function claimAwarenessId(meta: ConnMeta, clientId: number): boolean {
     if (meta.awarenessIds.has(clientId)) return true
-    // A browser tab has one Yjs client id; allow a spare in case it regenerates it.
     if (meta.awarenessIds.size >= 2) return false
     let owners = awarenessOwners.get(meta.docName)
     if (!owners) awarenessOwners.set(meta.docName, (owners = new Map()))
-    // Somebody else already speaks for this id. Every peer can SEE everyone's
-    // client id, so without this check one person could move or hide another
-    // person's cursor by sending updates in their name.
     if (owners.has(clientId)) return false
     owners.set(clientId, meta)
     meta.awarenessIds.add(clientId)
@@ -403,9 +349,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
     if (owners.size === 0) awarenessOwners.delete(meta.docName)
   }
 
-  // ---------------------------------------------------------------- revoking access
-
-  /** The connection is over (closed by the browser or by us): stop counting it. */
   function forget(meta: ConnMeta) {
     meta.registered = false
     live.delete(meta)
@@ -483,7 +426,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       if (!role || (meta.pageId && !alivePages.has(meta.pageId))) {
         kick(meta, CLOSE_CODES.forbidden, CLOSE_REASONS.accessRevoked)
       } else if (role !== meta.role) {
-        // The browser reconnects at once and is let in with its new role.
         kick(meta, CLOSE_CODES.roleChanged, CLOSE_REASONS.roleChanged)
       }
     }
@@ -522,7 +464,6 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       .map((part) => part.trim())
       .filter(Boolean)
     const hops = config.trustProxy === true ? 1 : config.trustProxy
-    // Each proxy adds the address it saw on the right-hand end.
     return forwarded[forwarded.length - hops] ?? direct
   }
 
@@ -609,12 +550,27 @@ export function createSync({ config, db, log }: SyncDeps): Sync {
       const event: WorkspaceEvent = { type }
       doc?.broadcastStateless(JSON.stringify(event))
     },
+    notifyPage(pageId, type) {
+      const event: PageEvent = { type }
+      hocuspocus.documents.get(pageDocName(pageId))?.broadcastStateless(JSON.stringify(event))
+    },
+    pageState(pageId) {
+      const doc = hocuspocus.documents.get(pageDocName(pageId))
+      return doc ? Y.encodeStateAsUpdate(doc) : null
+    },
+    async editPage(pageId, change) {
+      const direct = await hocuspocus.openDirectConnection(pageDocName(pageId), {} as never)
+      try {
+        await direct.transact((document) => change(document))
+      } finally {
+        await direct.disconnect()
+      }
+    },
     stats: () => ({ sockets: sockets.size, connections: live.size, documents: hocuspocus.getDocumentsCount(), bots: bots.stats().sessions }),
     async close() {
       closing = true
       clearInterval(sweepTimer)
       await bots.close()
-      // Closing the connections makes Hocuspocus save every open page before it lets go of it.
       hocuspocus.closeConnections()
       hocuspocus.flushPendingStores()
       for (const info of sockets) closeSocket(info.ws, 1001, 'server-shutdown')
@@ -643,7 +599,6 @@ function reasonToClose(reason: string): { code: number; reason: string } {
   }
 }
 
-/** Ask politely, then insist: a client that ignores the closing handshake must not hold a socket open. */
 function closeSocket(ws: WebSocket, code: number, reason: string) {
   try {
     ws.close(code, reason)
