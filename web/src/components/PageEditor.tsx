@@ -3,7 +3,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider'
 import { Collaboration } from '@tiptap/extension-collaboration'
 import { CollaborationCaret } from '@tiptap/extension-collaboration-caret'
 import { Placeholder } from '@tiptap/extensions'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import { useEffect } from 'react'
 import type * as Y from 'yjs'
 import { createSchemaExtensions } from '../editor/extensions'
@@ -16,9 +16,11 @@ type Props = {
   provider: HocuspocusProvider
   user: { name: string; color: string }
   editable: boolean
+  onEditor?: (editor: Editor | null) => void
+  onComment?: () => void
 }
 
-export function PageEditor({ pageId, doc, provider, user, editable }: Props) {
+export function PageEditor({ pageId, doc, provider, user, editable, onEditor, onComment }: Props) {
   const editor = useEditor({
     editable,
     extensions: [
@@ -31,6 +33,11 @@ export function PageEditor({ pageId, doc, provider, user, editable }: Props) {
       attributes: { class: 'doc', 'aria-label': 'Page content', 'aria-readonly': String(!editable), spellcheck: 'true' },
     },
   })
+
+  useEffect(() => {
+    onEditor?.(editor)
+    return () => onEditor?.(null)
+  }, [editor, onEditor])
 
   useEffect(() => {
     editor?.setEditable(editable)
@@ -47,7 +54,7 @@ export function PageEditor({ pageId, doc, provider, user, editable }: Props) {
   if (!editor) return null
   return (
     <>
-      {editable && <Toolbar editor={editor} />}
+      {editable && <Toolbar editor={editor} onComment={onComment} />}
       <div className="page-scroll">
         <div className="doc-wrap">
           <EditorContent editor={editor} />
