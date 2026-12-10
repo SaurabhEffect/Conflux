@@ -33,6 +33,42 @@ jobs:
       - name: Build web app
         run: npm run build
 
+      - name: Smoke-test the production server
+        env:
+          PORT: 4322
+          NODE_ENV: production
+          CONFLUX_DATA_DIR: ${{ runner.temp }}/conflux-smoke
+        run: |
+          mkdir -p "$CONFLUX_DATA_DIR"
+          node --disable-warning=ExperimentalWarning --import tsx server/src/index.ts > "$RUNNER_TEMP/conflux-smoke.log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4322/health -o "$RUNNER_TEMP/conflux-health.json"; then
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/conflux-smoke.log"
+              exit 1
+            fi
+            sleep 1
+          done
+
+          grep -q '"ok":true' "$RUNNER_TEMP/conflux-health.json" || {
+            cat "$RUNNER_TEMP/conflux-smoke.log"
+            exit 1
+          }
+          curl --fail --silent http://127.0.0.1:4322/ -o "$RUNNER_TEMP/conflux-index.html"
+          grep -q '<div id="root"></div>' "$RUNNER_TEMP/conflux-index.html"
+          asset_path=$(grep -oE 'src="/assets/[^"]+\.js"' "$RUNNER_TEMP/conflux-index.html" | head -n 1 | cut -d '"' -f 2)
+          test -n "$asset_path"
+          curl --fail --silent "http://127.0.0.1:4322$asset_path" -o /dev/null
+
   postgres:
     name: Server tests on Postgres
     runs-on: ubuntu-latest

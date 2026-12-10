@@ -15,6 +15,8 @@ export type Limiters = {
   loginPerAccount: RateLimiter
   invite: RateLimiter
   syncToken: RateLimiter
+  search: RateLimiter
+  writes: RateLimiter
   demoCreate: RateLimiter
   demoJoin: RateLimiter
   demoToken: RateLimiter
@@ -23,7 +25,7 @@ export type Limiters = {
 export type AppContext = {
   config: Config
   db: Db
-  sync: Pick<Sync, 'sweepNow' | 'notifyWorkspace'>
+  sync: Pick<Sync, 'sweepNow' | 'notifyWorkspace' | 'notifyPage' | 'pageState' | 'editPage'>
   limiters: Limiters
   hashBudget: Budget
   version: string

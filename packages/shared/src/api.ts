@@ -41,6 +41,44 @@ export type PageDto = {
   updatedAt: string
 }
 
+export type SearchResultDto = {
+  pageId: string
+  workspaceId: string
+  workspaceName: string
+  title: string
+  snippet: string
+  updatedAt: string
+}
+
+export type VersionKind = 'manual' | 'auto' | 'before_restore'
+
+export type VersionDto = {
+  id: string
+  kind: VersionKind
+  label: string
+  createdAt: string
+  author: { id: string; displayName: string } | null
+  bytes: number
+}
+
+export type VersionDetailDto = VersionDto & { state: string }
+
+export type CommentDto = {
+  id: string
+  body: string
+  createdAt: string
+  author: { id: string; displayName: string; cursorColor: string } | null
+}
+
+export type ThreadDto = CommentDto & {
+  quote: string
+  resolvedAt: string | null
+  resolvedBy: string | null
+  replies: CommentDto[]
+}
+
+export type PageEvent = { type: 'comments' | 'versions' }
+
 export type MeResponse = { user: UserDto; workspaces: WorkspaceDto[] }
 export type SignupResponse = MeResponse & { welcomePageId: string }
 export type InvitePreview = { workspaceName: string; role: Role; invitedBy: string | null }

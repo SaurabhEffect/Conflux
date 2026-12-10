@@ -20,7 +20,6 @@ function ToolButton({ label, active = false, disabled = false, onClick, children
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}
-      // Keep the text selection in the editor when the button is pressed.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
@@ -29,7 +28,7 @@ function ToolButton({ label, active = false, disabled = false, onClick, children
   )
 }
 
-export function Toolbar({ editor }: { editor: Editor }) {
+export function Toolbar({ editor, onComment }: { editor: Editor; onComment?: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor }) => ({
@@ -45,6 +44,7 @@ export function Toolbar({ editor }: { editor: Editor }) {
       task: editor.isActive('taskList'),
       quote: editor.isActive('blockquote'),
       codeBlock: editor.isActive('codeBlock'),
+      hasSelection: !editor.state.selection.empty,
       canUndo: editor.can().undo(),
       canRedo: editor.can().redo(),
     }),
@@ -103,6 +103,14 @@ export function Toolbar({ editor }: { editor: Editor }) {
       <ToolButton label="Divider" onClick={() => run().setHorizontalRule().run()}>
         {icon('rule')}
       </ToolButton>
+      {onComment && (
+        <>
+          <span className="tb-sep" aria-hidden="true" />
+          <ToolButton label="Comment on selection" disabled={!s.hasSelection} onClick={onComment}>
+            {icon('comment')}
+          </ToolButton>
+        </>
+      )}
     </div>
   )
 }

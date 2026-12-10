@@ -23,6 +23,7 @@ export type Config = {
   sessionDays: number
   syncTokenSeconds: number
   sweepIntervalMs: number
+  versionIntervalMs: number
   authDeadlineMs: number
   demo: {
     enabled: boolean
@@ -40,6 +41,8 @@ export type Config = {
     loginPerAccount: RateLimit
     invite: RateLimit
     syncToken: RateLimit
+    search: RateLimit
+    writes: RateLimit
     demoCreate: RateLimit
     demoJoin: RateLimit
     demoToken: RateLimit
@@ -92,6 +95,7 @@ export function loadConfig(env: Env = process.env, argv: readonly string[] = pro
     sessionDays: 30,
     syncTokenSeconds: 60,
     sweepIntervalMs: 2000,
+    versionIntervalMs: integer(env, 'CONFLUX_VERSION_INTERVAL_MINUTES', 10, 1, 24 * 60) * MINUTE,
     authDeadlineMs: 10_000,
     demo: {
       enabled: bool(env, 'CONFLUX_DEMO', true),
@@ -109,6 +113,8 @@ export function loadConfig(env: Env = process.env, argv: readonly string[] = pro
       loginPerAccount: rate(6, 10 * MINUTE),
       invite: rate(30, MINUTE),
       syncToken: rate(300, MINUTE),
+      search: rate(120, MINUTE),
+      writes: rate(60, MINUTE),
       demoCreate: rate(5, HOUR),
       demoJoin: rate(60, 10 * MINUTE),
       demoToken: rate(300, MINUTE),

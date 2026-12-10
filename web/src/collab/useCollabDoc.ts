@@ -35,6 +35,7 @@ export type CollabDoc = {
   status: ConnectionStatus
   scope: Scope | null
   noAccess: boolean
+  unsynced: number
 }
 
 type CloseInfo = { event: { code: number; reason: string } }
@@ -61,6 +62,7 @@ export function useLiveDoc(docName: string, source: LiveDocSource, options: Live
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const [scope, setScope] = useState<Scope | null>(null)
   const [noAccess, setNoAccess] = useState(false)
+  const [unsynced, setUnsynced] = useState(0)
 
   useEffect(() => {
     let teardown: (() => void) | undefined
@@ -118,6 +120,9 @@ export function useLiveDoc(docName: string, source: LiveDocSource, options: Live
         latest.current.options.onAuthenticated?.()
       })
       provider.on('stateless', ({ payload }: { payload: string }) => latest.current.options.onStateless?.(payload))
+      provider.on('unsyncedChanges', ({ number }: { number: number }) => {
+        if (alive) setUnsynced(number)
+      })
       socket.on('close', ({ event }: CloseInfo) => {
         if (!alive || finished) return
         if (event.code === CLOSE_CODES.forbidden || event.code === CLOSE_CODES.demoEnded) giveUp()
@@ -142,6 +147,7 @@ export function useLiveDoc(docName: string, source: LiveDocSource, options: Live
       setStatus('connecting')
       setScope(null)
       setNoAccess(false)
+      setUnsynced(0)
       setConnection({ doc, provider })
 
       teardown = () => {
@@ -160,5 +166,5 @@ export function useLiveDoc(docName: string, source: LiveDocSource, options: Live
     }
   }, [docName, keepIn])
 
-  return connection ? { ...connection, ready, status, scope, noAccess } : null
+  return connection ? { ...connection, ready, status, scope, noAccess, unsynced } : null
 }

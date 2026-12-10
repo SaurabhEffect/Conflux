@@ -1,4 +1,4 @@
-import type { InviteDto, MemberDto, PageDto, Role, UserDto, WorkspaceDto } from '@conflux/shared'
+import type { CommentDto, InviteDto, MemberDto, PageDto, Role, ThreadDto, UserDto, VersionDto, VersionKind, WorkspaceDto } from '@conflux/shared'
 import type { SessionUser } from '../auth/sessions'
 import type { invites, pages, workspaces } from '../db/schema'
 
@@ -43,4 +43,51 @@ export const toMemberDto = (row: MemberRow, includeEmail: boolean): MemberDto =>
   role: row.role,
   joinedAt: row.joinedAt.toISOString(),
   ...(includeEmail ? { email: row.email } : {}),
+})
+
+export type VersionListRow = {
+  id: string
+  kind: string
+  label: string
+  createdAt: Date
+  bytes: number
+  authorId: string | null
+  authorName: string | null
+}
+
+export const toVersionDto = (row: VersionListRow): VersionDto => ({
+  id: row.id,
+  kind: row.kind as VersionKind,
+  label: row.label,
+  createdAt: row.createdAt.toISOString(),
+  author: row.authorId && row.authorName ? { id: row.authorId, displayName: row.authorName } : null,
+  bytes: Number(row.bytes),
+})
+
+export type CommentRow = {
+  id: string
+  parentId: string | null
+  body: string
+  quote: string
+  createdAt: Date
+  resolvedAt: Date | null
+  resolvedBy: string | null
+  authorId: string | null
+  authorName: string | null
+  authorColor: string | null
+}
+
+export const toCommentDto = (row: CommentRow): CommentDto => ({
+  id: row.id,
+  body: row.body,
+  createdAt: row.createdAt.toISOString(),
+  author: row.authorId && row.authorName ? { id: row.authorId, displayName: row.authorName, cursorColor: row.authorColor ?? '#555555' } : null,
+})
+
+export const toThreadDto = (row: CommentRow, replies: CommentRow[]): ThreadDto => ({
+  ...toCommentDto(row),
+  quote: row.quote,
+  resolvedAt: row.resolvedAt?.toISOString() ?? null,
+  resolvedBy: row.resolvedBy,
+  replies: replies.map(toCommentDto),
 })

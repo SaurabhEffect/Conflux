@@ -8,6 +8,7 @@ import { InviteScreen } from './components/InviteScreen'
 import { LogoMark } from './components/Logo'
 import { MembersDialog } from './components/MembersDialog'
 import { PageView } from './components/PageView'
+import { SearchPalette } from './components/SearchPalette'
 import { EmptyState, ErrorBoundary, FullScreenMessage, NotFound, Splash } from './components/Shell'
 import { Sidebar } from './components/Sidebar'
 import { forgetWorkspaceCopies } from './collab/localStore'
@@ -33,18 +34,31 @@ export default function App() {
 function Gate() {
   const { state, retry } = useAuth()
   const { route } = useRoute()
-  if (route.name === 'join') return <InviteScreen token={route.token} />
-  if (route.name === 'demo') return <DemoScreen ticket={route.ticket} pageId={route.pageId} />
-  switch (state.status) {
-    case 'loading':
-      return <Loading />
-    case 'unreachable':
-      return <FullScreenMessage title="Cannot reach Conflux" text={state.message} action="Try again" onAction={retry} />
-    case 'signedOut':
-      return <AuthScreen />
-    case 'signedIn':
-      return <Workspace />
+  let content
+  if (route.name === 'join') content = <InviteScreen token={route.token} />
+  else if (route.name === 'demo') content = <DemoScreen ticket={route.ticket} pageId={route.pageId} />
+  else {
+    switch (state.status) {
+      case 'loading':
+        content = <Loading />
+        break
+      case 'unreachable':
+        content = <FullScreenMessage title="Cannot reach Conflux" text={state.message} action="Try again" onAction={retry} />
+        break
+      case 'signedOut':
+        content = <AuthScreen />
+        break
+      case 'signedIn':
+        content = <Workspace />
+        break
+    }
   }
+  return (
+    <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      {content}
+    </>
+  )
 }
 
 function Loading() {
@@ -173,6 +187,7 @@ function WorkspaceView({ workspace, workspaces, pageId, onLost, onLeft }: ViewPr
   const [membersOpen, setMembersOpen] = useState(false)
   const [creatingWorkspace, setCreatingWorkspace] = useState(false)
   const [membersVersion, setMembersVersion] = useState(0)
+  const [searching, setSearching] = useState(false)
 
   const pages = usePages(workspace.id, { onError: (message) => toast(message, 'error') })
   const reloadPages = pages.reload
@@ -201,6 +216,17 @@ function WorkspaceView({ workspace, workspaces, pageId, onLost, onLeft }: ViewPr
   useEffect(() => {
     if (channel.noAccess) onLost()
   }, [channel.noAccess, onLost])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSearching(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const list = pages.pages
   const firstPageId = list?.[0]?.id ?? null
@@ -282,6 +308,10 @@ function WorkspaceView({ workspace, workspaces, pageId, onLost, onLeft }: ViewPr
         status={channel.status}
         open={sidebarOpen}
         onNewPage={() => void newPage()}
+        onSearch={() => {
+          setSidebarOpen(false)
+          setSearching(true)
+        }}
         onDeletePage={(page) => void deletePage(page)}
         onNavigate={() => setSidebarOpen(false)}
         onOpenMembers={() => {
@@ -295,8 +325,18 @@ function WorkspaceView({ workspace, workspaces, pageId, onLost, onLeft }: ViewPr
         onNewWorkspace={() => setCreatingWorkspace(true)}
       />
       <div className="backdrop" onClick={() => setSidebarOpen(false)} aria-hidden="true" />
-      <main className="main">{content}</main>
+      <main className="main" id="main-content">{content}</main>
 
+      {searching && (
+        <SearchPalette
+          workspaces={workspaces}
+          onClose={() => setSearching(false)}
+          onOpen={(workspaceId, id) => {
+            setSearching(false)
+            go({ name: 'page', workspaceId, pageId: id })
+          }}
+        />
+      )}
       {membersOpen && (
         <MembersDialog
           workspace={workspace}

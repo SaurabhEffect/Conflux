@@ -16,6 +16,7 @@ type Props = {
   status: ConnectionStatus
   open: boolean
   onNewPage: () => void
+  onSearch: () => void
   onDeletePage: (page: PageDto) => void
   onNavigate: () => void
   onOpenMembers: () => void
@@ -43,6 +44,12 @@ export function Sidebar(props: Props) {
           New page
         </button>
       )}
+
+      <button type="button" className="btn-search" onClick={props.onSearch}>
+        <Icon name="search" size={16} />
+        <span>Search</span>
+        <kbd>Ctrl K</kbd>
+      </button>
 
       <nav className="page-list" aria-label="Pages">
         <div className="section-label">Pages</div>

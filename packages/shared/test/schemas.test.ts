@@ -4,11 +4,15 @@ import {
   LIMITS,
   createInviteBody,
   createPageBody,
+  createThreadBody,
   displayNameSchema,
   emailSchema,
   inviteTokenSchema,
   loginBody,
   passwordSchema,
+  replyBody,
+  resolveThreadBody,
+  searchQuery,
   signupBody,
   updateMemberBody,
 } from '../src/index'
@@ -85,5 +89,35 @@ describe('other bodies', () => {
     assert.equal(createPageBody.parse({}).title, '')
     assert.equal(createPageBody.safeParse({ title: 'ok‮' }).success, false)
     assert.equal(createPageBody.safeParse({ title: 'x'.repeat(LIMITS.pageTitleMax + 1) }).success, false)
+  })
+})
+
+describe('search, comments and versions input', () => {
+  const id = '3f2b8c1e-6a43-4d7e-9a35-1b8e5f0c2d44'
+
+  it('searches are cleaned up and bounded', () => {
+    assert.equal(searchQuery.parse({ q: '  hello   world ' }).q, 'hello world')
+    assert.equal(searchQuery.safeParse({ q: '   ' }).success, false)
+    assert.equal(searchQuery.safeParse({ q: 'x'.repeat(LIMITS.searchQueryMax + 1) }).success, false)
+    assert.equal(searchQuery.safeParse({ q: 'a', workspaceId: 'nope' }).success, false)
+  })
+
+  it('comment bodies are trimmed, never empty and never too long', () => {
+    assert.equal(replyBody.parse({ body: '  hi\r\nthere  ' }).body, 'hi\nthere')
+    assert.equal(replyBody.safeParse({ body: '   ' }).success, false)
+    assert.equal(replyBody.safeParse({ body: 'x'.repeat(LIMITS.commentBodyMax + 1) }).success, false)
+    assert.equal(replyBody.safeParse({ body: 'ok‮' }).success, false)
+    assert.equal(replyBody.safeParse({ body: 'ok', author: 'someone else' }).success, false)
+  })
+
+  it('a new thread needs a uuid and keeps only a short quote', () => {
+    const parsed = createThreadBody.parse({ id, body: 'look', quote: `  ${'word '.repeat(200)}` })
+    assert.equal(parsed.quote.length <= LIMITS.commentQuoteMax, true)
+    assert.equal(createThreadBody.safeParse({ id: 'not-a-uuid', body: 'look', quote: 'x' }).success, false)
+  })
+
+  it('resolving takes a boolean only', () => {
+    assert.equal(resolveThreadBody.safeParse({ resolved: true }).success, true)
+    assert.equal(resolveThreadBody.safeParse({ resolved: 'yes' }).success, false)
   })
 })

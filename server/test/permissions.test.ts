@@ -82,6 +82,12 @@ const ROWS: Row[] = [
   { name: 'rename a page', call: (c, w) => c.patch(`/api/pages/${w.pageId}`, { title: 'Renamed' }), expect: WRITERS },
   { name: 'delete a page', call: (c, w) => c.delete(`/api/pages/${w.pageId}`), expect: { owner: 204, editor: 204, viewer: 403, outsider: 404 } },
 
+  { name: 'search the workspace', call: (c, w) => c.get(`/api/search?q=page&workspaceId=${w.workspaceId}`), expect: ALL_THREE },
+  { name: 'list the versions of a page', call: (c, w) => c.get(`/api/pages/${w.pageId}/versions`), expect: ALL_THREE },
+  { name: 'save a version of a page', call: (c, w) => c.post(`/api/pages/${w.pageId}/versions`, { label: 'v' }), expect: { owner: 201, editor: 201, viewer: 403, outsider: 404 } },
+  { name: 'list the comments on a page', call: (c, w) => c.get(`/api/pages/${w.pageId}/comments`), expect: ALL_THREE },
+  { name: 'start a comment thread', call: (c, w) => c.post(`/api/pages/${w.pageId}/comments`, { id: randomUUID(), body: 'hello', quote: 'a' }), expect: { owner: 201, editor: 201, viewer: 403, outsider: 404 } },
+
   { name: 'rename the workspace', call: (c, w) => c.patch(`/api/workspaces/${w.workspaceId}`, { name: 'Renamed' }), expect: OWNER_ONLY },
   { name: 'list invite links', call: (c, w) => c.get(`/api/workspaces/${w.workspaceId}/invites`), expect: OWNER_ONLY },
   { name: 'create an invite link', call: (c, w) => c.post(`/api/workspaces/${w.workspaceId}/invites`, { role: 'editor' }), expect: { owner: 201, editor: 403, viewer: 403, outsider: 404 } },
@@ -156,6 +162,11 @@ describe('everything needs a session', () => {
     ['PATCH', `/api/pages/${some}`, { title: 'x' }],
     ['DELETE', `/api/pages/${some}`, undefined],
     ['POST', '/api/sync-token', { doc: `page.${some}` }],
+    ['GET', '/api/search?q=x', undefined],
+    ['GET', `/api/pages/${some}/versions`, undefined],
+    ['POST', `/api/pages/${some}/versions`, { label: '' }],
+    ['GET', `/api/pages/${some}/comments`, undefined],
+    ['POST', `/api/pages/${some}/comments`, { id: some, body: 'x', quote: 'y' }],
   ]
   for (const [method, url, body] of routes) {
     it(`${method} ${url.replace(some, ':id').replace(some, ':id')} needs signing in`, async () => {

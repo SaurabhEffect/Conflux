@@ -35,6 +35,17 @@ export const pageTitleSchema = z
       .refine((value) => !HIDDEN_CHARACTERS.test(value), 'Title contains characters that are not allowed'),
   )
 
+const commentText = z
+  .string()
+  .transform((value) => value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim())
+  .pipe(
+    z
+      .string()
+      .min(1, 'Write something first')
+      .max(LIMITS.commentBodyMax, `A comment can be at most ${LIMITS.commentBodyMax} characters`)
+      .refine((value) => !HIDDEN_CHARACTERS.test(value.replace(/\n/g, ' ')), 'The comment contains characters that are not allowed'),
+  )
+
 export const passwordSchema = z
   .string()
   .min(LIMITS.passwordMin, `Password must be at least ${LIMITS.passwordMin} characters`)
@@ -71,6 +82,33 @@ export const inviteTokenBody = z.strictObject({ token: inviteTokenSchema })
 export const demoTicketBody = z.strictObject({ ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid demo link') })
 export const createPageBody = z.strictObject({ title: pageTitleSchema.default('') })
 export const updatePageBody = z.strictObject({ title: pageTitleSchema })
+export const versionLabelSchema = z
+  .string()
+  .transform((value) => value.replace(/\s+/g, ' ').trim())
+  .pipe(
+    z
+      .string()
+      .max(LIMITS.versionLabelMax, `A label can be at most ${LIMITS.versionLabelMax} characters`)
+      .refine((value) => !HIDDEN_CHARACTERS.test(value), 'The label contains characters that are not allowed'),
+  )
+export const createVersionBody = z.strictObject({ label: versionLabelSchema.default('') })
+export const createThreadBody = z.strictObject({
+  id: uuidSchema,
+  body: commentText,
+  quote: z
+    .string()
+    .transform((value) => value.replace(/\s+/g, ' ').trim().slice(0, LIMITS.commentQuoteMax))
+    .refine((value) => !HIDDEN_CHARACTERS.test(value), 'The quoted text contains characters that are not allowed'),
+})
+export const replyBody = z.strictObject({ body: commentText })
+export const resolveThreadBody = z.strictObject({ resolved: z.boolean() })
+export const searchQuery = z.strictObject({
+  q: z
+    .string()
+    .transform((value) => value.normalize('NFC').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1, 'Type something to search for').max(LIMITS.searchQueryMax, 'That search is too long')),
+  workspaceId: uuidSchema.optional(),
+})
 export const syncTokenBody = z.strictObject({ doc: z.string().max(100) })
 export type SignupBody = z.infer<typeof signupBody>
 export type LoginBody = z.infer<typeof loginBody>

@@ -15,10 +15,13 @@ import { Budget, RateLimiter } from '../util/limiter'
 import { take, type AppContext } from './context'
 import { HttpError } from './errors'
 import { authRoutes } from './routes/auth'
+import { commentRoutes } from './routes/comments'
 import { demoRoutes } from './routes/demo'
 import { inviteRoutes } from './routes/invites'
 import { pageRoutes } from './routes/pages'
+import { searchRoutes } from './routes/search'
 import { syncTokenRoutes } from './routes/syncToken'
+import { versionRoutes } from './routes/versions'
 import { workspaceRoutes } from './routes/workspaces'
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
@@ -49,6 +52,8 @@ export async function buildApp(config: Config, db: Db): Promise<{ app: FastifyIn
       loginPerAccount: new RateLimiter(config.limits.loginPerAccount),
       invite: new RateLimiter(config.limits.invite),
       syncToken: new RateLimiter(config.limits.syncToken),
+      search: new RateLimiter(config.limits.search),
+      writes: new RateLimiter(config.limits.writes),
       demoCreate: new RateLimiter(config.limits.demoCreate),
       demoJoin: new RateLimiter(config.limits.demoJoin),
       demoToken: new RateLimiter(config.limits.demoToken),
@@ -119,6 +124,9 @@ export async function buildApp(config: Config, db: Db): Promise<{ app: FastifyIn
     await api.register(workspaceRoutes(ctx))
     await api.register(inviteRoutes(ctx))
     await api.register(pageRoutes(ctx))
+    await api.register(searchRoutes(ctx))
+    await api.register(versionRoutes(ctx))
+    await api.register(commentRoutes(ctx))
     await api.register(syncTokenRoutes(ctx))
     await api.register(demoRoutes(ctx))
   })

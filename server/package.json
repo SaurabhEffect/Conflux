@@ -7,7 +7,7 @@
     "dev": "tsx watch --disable-warning=ExperimentalWarning src/index.ts",
     "dev:lan": "tsx watch --disable-warning=ExperimentalWarning src/index.ts --lan",
     "start": "tsx --disable-warning=ExperimentalWarning src/index.ts",
-    "test": "tsx --disable-warning=ExperimentalWarning --test --test-concurrency=1 --test-timeout=120000 test/allowedOrigins.test.ts test/crdt.test.ts test/units.test.ts test/auth.test.ts test/http-security.test.ts test/permissions.test.ts test/invites.test.ts test/members.test.ts test/pages.test.ts test/db.test.ts test/concurrency.test.ts test/sync-auth.test.ts test/sync-permissions.test.ts test/sync-revocation.test.ts test/demo-api.test.ts test/demo-isolation.test.ts test/demo-sync.test.ts test/demo-lifecycle.test.ts test/demo-bot.test.ts test/demo-content.test.ts",
+    "test": "tsx --disable-warning=ExperimentalWarning --test --test-concurrency=1 --test-timeout=120000 test/allowedOrigins.test.ts test/crdt.test.ts test/units.test.ts test/auth.test.ts test/http-security.test.ts test/permissions.test.ts test/invites.test.ts test/members.test.ts test/pages.test.ts test/db.test.ts test/concurrency.test.ts test/sync-auth.test.ts test/sync-permissions.test.ts test/sync-revocation.test.ts test/demo-api.test.ts test/demo-isolation.test.ts test/demo-sync.test.ts test/demo-lifecycle.test.ts test/demo-bot.test.ts test/demo-content.test.ts test/page-text.test.ts test/search.test.ts test/versions.test.ts test/comments.test.ts test/resilience.test.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate"
   },

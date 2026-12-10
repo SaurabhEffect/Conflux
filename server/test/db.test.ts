@@ -126,7 +126,7 @@ describe('the schema', () => {
   it('has exactly the tables the design calls for', async () => {
     const result = await server.db.execute(sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`)
     const names = rowsOf<{ table_name: string }>(result).map((row) => row.table_name)
-    assert.deepEqual(names, ['invites', 'memberships', 'page_docs', 'pages', 'sandbox_docs', 'sandbox_pages', 'sandbox_participants', 'sandboxes', 'sessions', 'users', 'workspaces'])
+    assert.deepEqual(names, ['comments', 'invites', 'memberships', 'page_docs', 'page_text', 'page_versions', 'pages', 'sandbox_docs', 'sandbox_pages', 'sandbox_participants', 'sandboxes', 'sessions', 'users', 'workspaces'])
   })
 
   it('stores passwords and session tokens only as hashes: no column is called "password" or "token"', async () => {
