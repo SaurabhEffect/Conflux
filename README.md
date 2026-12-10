@@ -32,8 +32,16 @@ links. It is meant to run on your own computer.
   can read and watch, but the server refuses their edits.
 - Change someone's role, or remove them, and their open page reacts within
   seconds. The limit I set myself is 5 seconds.
-- Keep a local browser copy of account pages. Full offline-merge and
-  server-restart recovery are planned for Milestone 3 and are not yet verified.
+- Keep working without a connection. Edits are saved in the browser, a banner
+  says how many are waiting, and they merge when the connection is back. The
+  same happens when the server restarts or is killed mid-edit.
+- **Search** every page you can read with `Ctrl K` (`⌘ K` on a Mac): titles and
+  text, any language, only in workspaces you belong to.
+- **Version history.** Save a named version, look at an old one next to the
+  live page and restore it; everyone who has the page open sees the change.
+  Checkpoints are also saved for you while people write.
+- **Comments.** Select text and comment on it. Others reply, resolve and reopen
+  the thread. Viewers can read comments but not write them.
 - Save everything in a database that survives restarts: embedded Postgres by
   default, or your own Postgres if you set `DATABASE_URL`.
 - Switch between light and dark themes; use the app on smaller screens.
@@ -68,9 +76,6 @@ stored as Argon2id hashes.
 4. Refresh: you are still the same person, and your words are still there.
 5. The person who started the demo presses **End demo for everyone**; everybody
    else can **Leave demo**. Either way the pages are deleted.
-
-How the demo works, its limits and what it does not do:
-[docs/milestone-1.md](docs/milestone-1.md).
 
 ### Try it with two people
 
@@ -143,34 +148,6 @@ The guest demo uses the same machinery with its own tables, its own cookie and
 its own kind of token, so a demo visitor can never reach an account's pages and
 an account cannot reach a demo's. The bot is a participant that lives inside the
 server and edits the same Yjs document as the visitors.
-[docs/architecture.md](docs/architecture.md) walks through it, and
-[docs/decisions.md](docs/decisions.md) explains the choices.
-
-## Configuration
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `PORT` | `1234` | Server port. |
-| `DATABASE_URL` | not set | Use this Postgres instead of the embedded database. |
-| `CONFLUX_DATA_DIR` | `server/data/pglite` | Where the embedded database keeps its files. |
-| `CONFLUX_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` and the server's own address | Comma-separated list of web origins allowed to use the API and open sync connections. |
-| `NODE_ENV` | not set | `production` turns on the `__Host-` secure cookie and HSTS. It needs HTTPS. |
-| `CONFLUX_SECRET` | random on every start | Signs sync tokens, at least 32 characters. Set it if you run more than one server. |
-| `CONFLUX_COOKIE_SECURE` | `true` in production | Force the secure flag on or off. |
-| `CONFLUX_TRUST_PROXY` | `false` | Number of reverse proxies in front of the server (so rate limits see the real address). |
-| `CONFLUX_HOST` | `127.0.0.1` (`0.0.0.0` with `--lan`) | Address to listen on. |
-| `CONFLUX_WEB_DIST` | `web/dist` if it exists | Folder with the built web app. |
-| `CONFLUX_LOG_LEVEL` | `info` | Server log level. |
-| `CONFLUX_DEMO` | `true` | Set to `false` to turn the guest demo off: the button disappears and every demo route answers 404. |
-| `CONFLUX_DEMO_IDLE_MINUTES` | `30` | A demo ends after this many minutes with nobody typing in it. |
-| `CONFLUX_DEMO_MAX_HOURS` | `3` | A demo ends this long after it started, whatever happens. |
-| `CONFLUX_DEMO_MAX_ACTIVE` | `100` | The most demos alive at once on this server. |
-| `CONFLUX_RATE_LIMIT_SCALE` | `1` | Multiplies every rate limit. Only the browser tests raise it. |
-| `VITE_COLLAB_URL` | `ws(s)://<page host>/collab` | WebSocket URL used by the web app, if the sync server lives somewhere else. |
-
-Origin checks and rate limits are part of the protection, not all of it. See
-[SECURITY.md](SECURITY.md) for what is covered and what is not, and how to
-report a problem.
 
 ## Evidence
 
@@ -187,9 +164,10 @@ report a problem.
 | Guests edit together live, cannot fake presence, and are cut off when they flood, send something oversized or grow a page past its limit | `server/test/demo-sync.test.ts` |
 | A demo ends on the clock or on purpose, everybody is told, and its pages are deleted | `server/test/demo-lifecycle.test.ts`, browser tests in `tests/e2e/tests/demo.spec.ts` ("ending a demo") |
 | The bot answers its commands on the line under the question, never repeats what a visitor wrote, and cannot be impersonated | `server/test/demo-bot.test.ts`, `server/test/demo-sync.test.ts`, browser tests in `tests/e2e/tests/demo.spec.ts` ("the bot") |
-| Pages written by the server itself are valid for the real editor | `server/test/demo-content.test.ts`, [docs/editor-schema.md](docs/editor-schema.md) |
-
-
+| Two people can edit offline, reconnect, and keep everything; the server can be killed mid-edit and nothing is lost | `server/test/resilience.test.ts`, browser tests in `tests/e2e/tests/resilience.spec.ts` |
+| Search only returns pages from workspaces you belong to, and finds Hindi and Hinglish text | `server/test/search.test.ts`, `server/test/page-text.test.ts`, browser tests in `tests/e2e/tests/search.spec.ts` |
+| Versions can be saved, previewed and restored for everyone watching, and only by people allowed to | `server/test/versions.test.ts`, browser tests in `tests/e2e/tests/history.spec.ts` |
+| Comments, replies and resolving follow the roles, and update for everyone live | `server/test/comments.test.ts`, browser tests in `tests/e2e/tests/comments.spec.ts` |
 
 ## Current limitations
 
@@ -200,6 +178,13 @@ report a problem.
   cannot be moved into an account.
 - Removing someone stops live access, but it cannot take back what already
   reached their device. This is how local-first apps work.
+- There is no service worker yet. Edits made offline are kept and merge later,
+  but a tab that was closed cannot be reopened while the server is unreachable.
+- Someone whose role is lowered while they are offline can still type locally;
+  the server refuses those edits when they reconnect.
+- Search matches the words you type anywhere in a title or page, without
+  ranking beyond "title first, then most recent".
+- A page keeps its last 50 versions, as full copies. Comments are plain text.
 - Deleting a page hides it at once and removes its data after 30 days.
 - Data saved by the first version (SQLite) is not carried over. Start with a
   fresh account.
