@@ -28,7 +28,7 @@
     "reset": "node scripts/reset.mjs"
   },
   "devDependencies": {
-    "concurrently": "10.0.7"
+    "concurrently": "10.1.0"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {
